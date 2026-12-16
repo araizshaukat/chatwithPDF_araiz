@@ -54,12 +54,14 @@ def read_pdf(file_bytes):
     return [(i + 1, page.extract_text() or "") for i, page in enumerate(reader.pages)]
 
 
-def make_chunks(pages, size=1200):
-    """Cut each page into small pieces so we only send the useful parts."""
+def make_chunks(pages, size, overlap):
+    """Cut each page into small pieces so we only send the useful parts.
+    Neighbouring pieces share `overlap` characters so no sentence is lost."""
     chunks = []
+    step = max(size - overlap, 1)  # how far we move forward each time
     for page_number, text in pages:
         text = " ".join(text.split())  # tidy up whitespace
-        for start in range(0, len(text), size):
+        for start in range(0, len(text), step):
             chunks.append((page_number, text[start:start + size]))
     return chunks
 
@@ -69,7 +71,7 @@ def words(text):
     return {w for w in re.findall(r"\w+", text.lower()) if len(w) > 2}
 
 
-def find_relevant_chunks(question, chunks, top_k=6):
+def find_relevant_chunks(question, chunks, top_k):
     """Pick the chunks that share the most words with the question."""
     q_words = words(question)
     ranked = sorted(chunks, key=lambda c: len(q_words & words(c[1])), reverse=True)
@@ -102,6 +104,11 @@ with st.sidebar:
     model = st.selectbox("Model", model_list)
     # Low = factual and consistent, high = more creative (and more likely to stray)
     temperature = st.slider("Temperature", 0.0, 1.0, 0.2, 0.05)
+    # How many pieces of the PDF are sent to the model for each question
+    top_k = st.slider("Chunks retrieved per question", 1, 10, 5)
+    # How long each piece is, and how much neighbouring pieces overlap
+    chunk_size = st.slider("Chunk size (characters)", 500, 2000, 1000, 100)
+    chunk_overlap = st.slider("Chunk overlap (characters)", 0, 400, 200, 50)
 
 if uploaded is None:
     st.info("👈 Upload a PDF in the sidebar to get started.")
@@ -123,7 +130,7 @@ if not any(text.strip() for _, text in pages):
     )
     st.stop()
 
-chunks = make_chunks(pages)
+chunks = make_chunks(pages, chunk_size, chunk_overlap)
 st.sidebar.success(f"Loaded {len(pages)} pages.")
 
 # Start a fresh chat whenever a different PDF is uploaded
@@ -146,7 +153,7 @@ if question:
         st.markdown(question)
 
     # Build the excerpts we send to the model
-    relevant = find_relevant_chunks(question, chunks)
+    relevant = find_relevant_chunks(question, chunks, top_k)
     excerpts = "\n\n".join(f"[Page {num}]\n{text}" for num, text in relevant)
 
     # Messages = rules + last few chat turns + the new question with excerpts
