@@ -97,8 +97,11 @@ with st.sidebar:
     except Exception as err:
         st.error(f"Could not load models from Groq. Check your API key.\n\n{err}")
         st.stop()
-    model = st.selectbox("Model", model_list)
     uploaded = st.file_uploader("Upload a PDF", type="pdf")
+    st.subheader("Settings")
+    model = st.selectbox("Model", model_list)
+    # Low = factual and consistent, high = more creative (and more likely to stray)
+    temperature = st.slider("Temperature", 0.0, 1.0, 0.2, 0.05)
 
 if uploaded is None:
     st.info("👈 Upload a PDF in the sidebar to get started.")
@@ -157,7 +160,7 @@ if question:
         try:
             with st.spinner("Thinking..."):
                 reply = client.chat.completions.create(
-                    model=model, messages=messages, temperature=0.1
+                    model=model, messages=messages, temperature=temperature
                 ).choices[0].message.content
         except Exception as err:  # e.g. rate limit on the free tier
             reply = f"⚠️ Groq returned an error. Try again or pick another model.\n\n`{err}`"
